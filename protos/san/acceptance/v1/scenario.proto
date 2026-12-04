@@ -1,0 +1,230 @@
+syntax = "proto3";
+
+package san.acceptance.v1;
+
+import "google/protobuf/timestamp.proto";
+import "san/acceptance/v1/types.proto";
+
+// ScenarioService reads and edits a project's scenario files and joins them
+// with the stored results: the Scenarios tab, a scenario's page, the Edit
+// drawer, and the side panel's list.
+service ScenarioService {
+  // ListScenarios lists a project's scenarios with their coverage, filtered;
+  // the counts are always over every scenario.
+  rpc ListScenarios(ListScenariosRequest) returns (ListScenariosResponse);
+  // GetScenario returns one scenario with its tests, history, latest
+  // failure, screenshots and decision log.
+  rpc GetScenario(GetScenarioRequest) returns (GetScenarioResponse);
+  // CreateScenario writes a new scenario file with the next free ID.
+  rpc CreateScenario(CreateScenarioRequest) returns (CreateScenarioResponse);
+  // UpdateScenario changes the fields that are set (the Edit drawer's
+  // Save). A status change also goes into the decision log with the note.
+  rpc UpdateScenario(UpdateScenarioRequest) returns (UpdateScenarioResponse);
+  // SetStatus changes a scenario's status and logs it as a decision.
+  rpc SetStatus(SetStatusRequest) returns (SetStatusResponse);
+  // AddDecision adds a note to the top of a scenario's decision log.
+  rpc AddDecision(AddDecisionRequest) returns (AddDecisionResponse);
+}
+
+// ResultFilter is the Result filter of the scenario list.
+enum ResultFilter {
+  RESULT_FILTER_UNSPECIFIED = 0;
+  // Every latest result passed (or skipped), at least one exists.
+  RESULT_FILTER_PASSING = 1;
+  // Some latest result failed.
+  RESULT_FILTER_FAILING = 2;
+  // No result at all; with session_id: not marked in that session.
+  RESULT_FILTER_NOT_TESTED = 3;
+}
+
+// Scenario is a scenario file.
+message Scenario {
+  string id = 1;
+  string title = 2;
+  ScenarioStatus status = 3;
+  repeated string tags = 4;
+  string situation = 5;
+  string action = 6;
+  string expected = 7;
+  // Newest first.
+  repeated Decision decisions = 8;
+  // The file, relative to the project folder (acceptance/SA-004.md), and
+  // absolute.
+  string file = 9;
+  string file_path = 10;
+  // git sees uncommitted changes in the file (or it is untracked).
+  bool uncommitted = 11;
+}
+
+// ScenarioRow is a scenario in a list.
+message ScenarioRow {
+  string id = 1;
+  string title = 2;
+  ScenarioStatus status = 3;
+  repeated string tags = 4;
+  // The latest result per type (only the types that have one): the U / I /
+  // E / M pills.
+  repeated TypeResult coverage = 5;
+  repeated Warning warnings = 6;
+  string file = 7;
+  bool uncommitted = 8;
+  // With ListScenariosRequest.session_id: the scenario's mark in that
+  // session (UNSPECIFIED when not marked).
+  Outcome session_outcome = 9;
+  // For the side panel's open row.
+  string situation = 10;
+  string action = 11;
+  string expected = 12;
+}
+
+// ScenarioCounts are a project's counts over all its scenarios.
+message ScenarioCounts {
+  int32 total = 1;
+  repeated StatusCount statuses = 2;
+  int32 failing = 3;
+  int32 approved_failing = 4;
+  int32 no_test = 5;
+  repeated TagCount tags = 6;
+  // With session_id: scenarios marked in that session.
+  int32 marked = 7;
+}
+
+// UnknownTest is a test named with an ID that has no scenario file.
+message UnknownTest {
+  string scenario_id = 1;
+  TestType type = 2;
+  string test_name = 3;
+  string package_name = 4;
+  int64 run_id = 5;
+}
+
+// TestInfo is one test of a scenario with its latest result.
+message TestInfo {
+  TestType type = 1;
+  string package_name = 2;
+  string test_name = 3;
+  Outcome outcome = 4;
+  int64 run_id = 5;
+  google.protobuf.Timestamp at = 6;
+  int64 duration_ms = 7;
+  // A manual mark's note.
+  string note = 8;
+}
+
+// HistoryEntry is the scenario's result of one type in one run.
+message HistoryEntry {
+  int64 run_id = 1;
+  RunKind kind = 2;
+  TestType type = 3;
+  Outcome outcome = 4;
+  google.protobuf.Timestamp at = 5;
+  string commit = 6;
+  bool dirty = 7;
+  // Notes of manual marks.
+  string note = 8;
+}
+
+message ListScenariosRequest {
+  int64 project_id = 1;
+  // Any of these statuses (empty: all).
+  repeated ScenarioStatus statuses = 2;
+  string tag = 3;
+  // Scenarios with a result of this type; the result filter then looks at
+  // this type only.
+  TestType type = 4;
+  ResultFilter result = 5;
+  bool warnings_only = 6;
+  // Words to find in the ID, title, tags or text (case-insensitive).
+  string search = 7;
+  // A manual session whose marks to show (side panel).
+  int64 session_id = 8;
+}
+
+message ListScenariosResponse {
+  repeated ScenarioRow scenarios = 1;
+  ScenarioCounts counts = 2;
+  repeated UnknownTest unknown_tests = 3;
+  // Files in the scenario folder that could not be read as scenarios.
+  repeated string problems = 4;
+}
+
+message GetScenarioRequest {
+  int64 project_id = 1;
+  string scenario_id = 2;
+}
+
+message GetScenarioResponse {
+  Scenario scenario = 1;
+  // One entry per type (unit, integration, e2e, manual); UNSPECIFIED
+  // outcome when there is no result of that type.
+  repeated TypeResult coverage = 2;
+  // The latest result of each of its tests.
+  repeated TestInfo tests = 3;
+  // Results per run and type, newest first (at most 50).
+  repeated HistoryEntry history = 4;
+  // The newest failed result's output (none when the latest results pass).
+  Result latest_failure = 5;
+  // Screenshots of its manual marks, newest first.
+  repeated Screenshot screenshots = 6;
+  repeated Warning warnings = 7;
+  // The run since which it has been failing, when it is failing.
+  int64 failing_since_run_id = 8;
+}
+
+message CreateScenarioRequest {
+  int64 project_id = 1;
+  string title = 2;
+  repeated string tags = 3;
+  string situation = 4;
+  string action = 5;
+  string expected = 6;
+  // Default: proposed.
+  ScenarioStatus status = 7;
+}
+
+message CreateScenarioResponse {
+  Scenario scenario = 1;
+}
+
+// TagList wraps tags so an update can tell "not changed" from "none".
+message TagList {
+  repeated string tags = 1;
+}
+
+message UpdateScenarioRequest {
+  int64 project_id = 1;
+  string scenario_id = 2;
+  optional string title = 3;
+  TagList tags = 4;
+  optional string situation = 5;
+  optional string action = 6;
+  optional string expected = 7;
+  optional ScenarioStatus status = 8;
+  // Goes into the decision log with a status change.
+  string note = 9;
+}
+
+message UpdateScenarioResponse {
+  Scenario scenario = 1;
+}
+
+message SetStatusRequest {
+  int64 project_id = 1;
+  string scenario_id = 2;
+  ScenarioStatus status = 3;
+  string note = 4;
+}
+
+message SetStatusResponse {
+  Scenario scenario = 1;
+}
+
+message AddDecisionRequest {
+  int64 project_id = 1;
+  string scenario_id = 2;
+  string note = 3;
+}
+
+message AddDecisionResponse {
+  Scenario scenario = 1;
+}

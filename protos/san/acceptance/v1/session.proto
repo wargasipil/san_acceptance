@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package san.acceptance.v1;
+
+import "san/acceptance/v1/types.proto";
+
+// SessionService records manual testing: a test session is a manual run
+// holding the marks (pass / fail / skip, a note, screenshots) made in the
+// side panel.
+service SessionService {
+  // StartSession opens a test session for a project, or returns the one
+  // already open.
+  rpc StartSession(StartSessionRequest) returns (StartSessionResponse);
+  // RecordResult marks a scenario in a session. Without session_id it uses
+  // the project's open session, starting one at the first mark. Marking the
+  // same scenario again in a session replaces its outcome and note.
+  rpc RecordResult(RecordResultRequest) returns (RecordResultResponse);
+  // AddScreenshot attaches a PNG to a manual result.
+  rpc AddScreenshot(AddScreenshotRequest) returns (AddScreenshotResponse);
+  // EndSession closes a session: PASSED when no mark failed, else FAILED.
+  rpc EndSession(EndSessionRequest) returns (EndSessionResponse);
+}
+
+message StartSessionRequest {
+  int64 project_id = 1;
+  // Default: SIDE_PANEL.
+  Trigger trigger = 2;
+}
+
+message StartSessionResponse {
+  Run session = 1;
+}
+
+message RecordResultRequest {
+  int64 project_id = 1;
+  // 0: the open session, or a new one.
+  int64 session_id = 2;
+  string scenario_id = 3;
+  // PASS, FAIL or SKIP.
+  Outcome outcome = 4;
+  string note = 5;
+}
+
+message RecordResultResponse {
+  Result result = 1;
+  Run session = 2;
+}
+
+message AddScreenshotRequest {
+  int64 result_id = 1;
+  // PNG bytes (chrome.tabs.captureVisibleTab), at most 20 MB.
+  bytes png = 2;
+}
+
+message AddScreenshotResponse {
+  Screenshot screenshot = 1;
+}
+
+message EndSessionRequest {
+  int64 session_id = 1;
+}
+
+message EndSessionResponse {
+  Run session = 1;
+}

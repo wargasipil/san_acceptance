@@ -1,0 +1,24 @@
+version: v2
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/wargasipil/san_acceptance/gen
+plugins:
+  # Local plugins only (no BSR login): protoc-gen-go and protoc-gen-connect-go
+  # from ~/go/bin.
+  - local: protoc-gen-go
+    out: gen
+    opt: paths=source_relative
+  - local: protoc-gen-connect-go
+    out: gen
+    opt: paths=source_relative
+  # The extension's client (extension/, its own npm project): protoc-gen-es
+  # from the extension's node_modules, so its version always matches the
+  # @bufbuild/protobuf the extension bundles. Run `npm ci` in extension/
+  # before `buf generate`. It runs through node rather than
+  # node_modules/.bin/protoc-gen-es: on Windows that is a .cmd shim, which
+  # cmd.exe cannot start from a forward-slash path.
+  - local: [node, extension/node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es]
+    out: extension/src/gen
+    opt: target=ts

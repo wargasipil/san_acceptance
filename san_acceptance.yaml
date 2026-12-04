@@ -1,0 +1,9 @@
+name: San Acceptance
+prefix: SA                 # scenario IDs are SA-001, SA-002, ...
+scenarios: acceptance      # folder with the scenario files
+tests:                     # every command must print go test -json
+  unit:
+    command: go test -json -count=1 ./...
+watch:
+  types: [unit]            # what Watch re-runs
+  ignore: [extension, docs] # the extension (its own guard go.mod) and the docs hold no Go tests

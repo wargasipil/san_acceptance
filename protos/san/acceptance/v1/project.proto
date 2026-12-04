@@ -1,0 +1,161 @@
+syntax = "proto3";
+
+package san.acceptance.v1;
+
+import "google/protobuf/timestamp.proto";
+import "san/acceptance/v1/types.proto";
+
+// ProjectService registers project folders and summarises them: the All
+// projects page, the sidebar, a project's Settings tab, and the side panel's
+// match of the tab's URL to a project.
+service ProjectService {
+  // AddProject registers a folder holding san_acceptance.yaml.
+  rpc AddProject(AddProjectRequest) returns (AddProjectResponse);
+  // RemoveProject forgets a project and its runs, results and screenshots.
+  // Its files are not touched.
+  rpc RemoveProject(RemoveProjectRequest) returns (RemoveProjectResponse);
+  // ListProjects lists every project with its summary (All projects page,
+  // sidebar counts).
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
+  // GetProject returns one project's summary and its configuration
+  // (Settings tab). It finds the project by id or by a path inside it.
+  rpc GetProject(GetProjectRequest) returns (GetProjectResponse);
+  // SetWatch switches Watch on or off for a project.
+  rpc SetWatch(SetWatchRequest) returns (SetWatchResponse);
+  // MatchUrl finds the project whose urls patterns match a tab's URL.
+  rpc MatchUrl(MatchUrlRequest) returns (MatchUrlResponse);
+  // AddUrl adds a URL pattern to a project's san_acceptance.yaml ("Add this
+  // URL to a project" in the side panel).
+  rpc AddUrl(AddUrlRequest) returns (AddUrlResponse);
+}
+
+// TypeSummary is one test type's state in a project: its last run and how
+// much it covers.
+message TypeSummary {
+  TestType type = 1;
+  // The project has a command for this type (always true for manual).
+  bool configured = 2;
+  // The last finished run holding this type (0: none yet).
+  int64 last_run_id = 3;
+  google.protobuf.Timestamp last_run_at = 4;
+  string commit = 5;
+  bool dirty = 6;
+  RunState last_run_state = 7;
+  // Results of this type in that run.
+  int32 passed = 8;
+  int32 failed = 9;
+  int32 skipped = 10;
+  // Tests of this type in that run.
+  int32 tests = 11;
+  // Scenarios with a result of this type (in any run).
+  int32 scenarios = 12;
+}
+
+// ProjectSummary is what a project card and the sidebar show.
+message ProjectSummary {
+  Project project = 1;
+  // Number of scenario files.
+  int32 scenarios = 2;
+  repeated StatusCount statuses = 3;
+  // Scenarios whose latest result of some type failed (the sidebar's red
+  // count).
+  int32 failing = 4;
+  int32 approved_failing = 5;
+  // Built or approved scenarios without an automated test.
+  int32 no_test = 6;
+  // Tests named with an ID that has no scenario file.
+  int32 unknown_tests = 7;
+  // unit, integration, e2e, manual, in that order.
+  repeated TypeSummary types = 8;
+  repeated TagCount tags = 9;
+  // The automated run going now, if any.
+  Run active_run = 10;
+  // The open manual test session, if any.
+  Run active_session = 11;
+  // What a Watch run runs (watch.types in san_acceptance.yaml; unit when
+  // the file does not say), so a card can read "Watching · unit".
+  repeated TestType watch_types = 12;
+}
+
+// ProjectConfig is the project's san_acceptance.yaml as the server read it.
+message ProjectConfig {
+  // Absolute path of san_acceptance.yaml.
+  string file = 1;
+  string name = 2;
+  string prefix = 3;
+  // The scenario folder as written (default "acceptance") and its absolute
+  // path.
+  string scenarios = 4;
+  string scenarios_path = 5;
+  repeated string urls = 6;
+  repeated TestCommand tests = 7;
+  repeated TestType watch_types = 8;
+  repeated string watch_ignore = 9;
+  // Tag colours (tag -> colour).
+  map<string, string> tag_colors = 10;
+  // The file's text.
+  string text = 11;
+}
+
+message AddProjectRequest {
+  // A folder holding san_acceptance.yaml.
+  string path = 1;
+}
+
+message AddProjectResponse {
+  ProjectSummary project = 1;
+}
+
+message RemoveProjectRequest {
+  int64 project_id = 1;
+}
+
+message RemoveProjectResponse {}
+
+message ListProjectsRequest {}
+
+message ListProjectsResponse {
+  repeated ProjectSummary projects = 1;
+}
+
+message GetProjectRequest {
+  int64 project_id = 1;
+  // Instead of project_id: the project folder or any path inside it.
+  string path = 2;
+}
+
+message GetProjectResponse {
+  ProjectSummary project = 1;
+  // Empty when the file cannot be read (see project.config_error).
+  ProjectConfig config = 2;
+}
+
+message SetWatchRequest {
+  int64 project_id = 1;
+  bool on = 2;
+}
+
+message SetWatchResponse {
+  Project project = 1;
+}
+
+message MatchUrlRequest {
+  string url = 1;
+}
+
+message MatchUrlResponse {
+  // Empty when no project matches.
+  ProjectSummary project = 1;
+  // The pattern that matched.
+  string pattern = 2;
+}
+
+message AddUrlRequest {
+  int64 project_id = 1;
+  // A pattern such as http://127.0.0.1:5173/* (* matches anything).
+  string pattern = 2;
+}
+
+message AddUrlResponse {
+  ProjectConfig config = 1;
+}

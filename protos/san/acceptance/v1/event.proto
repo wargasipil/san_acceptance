@@ -1,0 +1,133 @@
+syntax = "proto3";
+
+package san.acceptance.v1;
+
+import "google/protobuf/timestamp.proto";
+import "san/acceptance/v1/types.proto";
+
+// EventService is the change feed every open page and panel follows.
+service EventService {
+  // Watch streams changes until the client goes. The first message is Ready;
+  // a Heartbeat comes every 15 s. A client that falls behind gets Resync
+  // (events were dropped): it reloads what it shows, as after a reconnect.
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
+}
+
+message WatchRequest {
+  // Also stream this run's output lines (a run's live page). For a run
+  // that already finished, its whole kept log (<data>/logs/<run id>.log)
+  // comes as OutputLines right after Ready.
+  int64 output_run_id = 1;
+}
+
+message WatchResponse {
+  oneof event {
+    Ready ready = 1;
+    Heartbeat heartbeat = 2;
+    Resync resync = 3;
+    ProjectChanged project_changed = 4;
+    ScenarioChanged scenario_changed = 5;
+    RunStarted run_started = 6;
+    TestStarted test_started = 7;
+    TestFinished test_finished = 8;
+    RunUpdated run_updated = 9;
+    RunFinished run_finished = 10;
+    ManualResult manual_result = 11;
+    OutputLines output = 12;
+    TestEnded test_ended = 13;
+  }
+}
+
+// Ready opens the stream.
+message Ready {
+  string server_version = 1;
+  google.protobuf.Timestamp server_started_at = 2;
+}
+
+// Heartbeat keeps the stream open and shows it is alive.
+message Heartbeat {
+  google.protobuf.Timestamp time = 1;
+}
+
+// Resync says events were dropped for this client: reload.
+message Resync {}
+
+// ProjectChanged: a project was added, removed, its file changed, or Watch
+// was switched.
+message ProjectChanged {
+  int64 project_id = 1;
+  bool removed = 2;
+}
+
+// ScenarioChanged: scenario files changed (by the server, or on disk).
+message ScenarioChanged {
+  int64 project_id = 1;
+  // The scenarios changed; empty: reload all of the project's.
+  repeated string scenario_ids = 2;
+}
+
+// RunStarted: an automated run or a manual session started.
+message RunStarted {
+  Run run = 1;
+}
+
+// TestStarted: a test began in a running run.
+message TestStarted {
+  int64 run_id = 1;
+  int64 project_id = 2;
+  TestType type = 3;
+  string package_name = 4;
+  string test_name = 5;
+  string scenario_id = 6;
+  Counters counters = 7;
+  // The test has subtests expected from the last complete run: it is a
+  // parent, never counts as running and gets no result row of its own
+  // (unless it fails by itself), so a live view can leave it out from the
+  // start. A parent first seen in this run is told by its first subtest's
+  // TestStarted instead.
+  bool parent = 8;
+}
+
+// TestFinished: a test's result was stored.
+message TestFinished {
+  int64 project_id = 1;
+  Result result = 2;
+  Counters counters = 3;
+}
+
+// TestEnded: a test that started ended without a result of its own (a
+// parent of subtests, a test outside a narrowed run, a test cut by Stop).
+message TestEnded {
+  int64 run_id = 1;
+  int64 project_id = 2;
+  TestType type = 3;
+  string package_name = 4;
+  string test_name = 5;
+  Counters counters = 6;
+}
+
+// RunUpdated: a run's counters or state changed without a test event (a
+// type finished, its pending tests were dropped).
+message RunUpdated {
+  Run run = 1;
+}
+
+// RunFinished: a run ended (passed, failed, stopped, error), or a manual
+// session was ended.
+message RunFinished {
+  Run run = 1;
+}
+
+// ManualResult: a scenario was marked in a test session.
+message ManualResult {
+  int64 project_id = 1;
+  Result result = 2;
+  Run session = 3;
+}
+
+// OutputLines are new output lines of the run named in
+// WatchRequest.output_run_id, prefixed with their type ("[unit] ...").
+message OutputLines {
+  int64 run_id = 1;
+  repeated string lines = 2;
+}

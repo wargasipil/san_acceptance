@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package san.acceptance.v1;
+
+import "san/acceptance/v1/types.proto";
+
+// RunService starts, stops and reads automated runs (and reads manual
+// sessions, which are runs too): the Run tests menu, Run this, the Runs tab
+// and a run's live page.
+service RunService {
+  // StartRun starts an automated run of the project's commands and returns
+  // at once; follow it with EventService.Watch or GetRun. A run started by
+  // hand while another automated run of the project goes is refused with
+  // FAILED_PRECONDITION and a RunBusy error detail. A Watch run replaces a
+  // Watch run still going.
+  rpc StartRun(StartRunRequest) returns (StartRunResponse);
+  // StopRun stops a running automated run (its whole process tree), or ends
+  // a manual session.
+  rpc StopRun(StopRunRequest) returns (StopRunResponse);
+  // ListRuns lists a project's runs, newest first.
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
+  // GetRun returns a run with its results; while it runs, also the tests
+  // running and pending and the latest output lines.
+  rpc GetRun(GetRunRequest) returns (GetRunResponse);
+}
+
+// RunBusy is the error detail of a refused StartRun.
+message RunBusy {
+  // The run going now.
+  int64 run_id = 1;
+}
+
+message StartRunRequest {
+  int64 project_id = 1;
+  // Types to run, in this order (empty: every configured automated type).
+  repeated TestType types = 2;
+  Selection selection = 3;
+  Trigger trigger = 4;
+}
+
+message StartRunResponse {
+  Run run = 1;
+}
+
+message StopRunRequest {
+  int64 run_id = 1;
+}
+
+message StopRunResponse {
+  Run run = 1;
+}
+
+message ListRunsRequest {
+  int64 project_id = 1;
+  // Only this kind (UNSPECIFIED: both).
+  RunKind kind = 2;
+  // At most this many (default 50, at most 500).
+  int32 limit = 3;
+  // Only runs older than this one (paging).
+  int64 before_id = 4;
+}
+
+message ListRunsResponse {
+  repeated Run runs = 1;
+}
+
+message GetRunRequest {
+  int64 run_id = 1;
+}
+
+// ScenarioTitle names a scenario a run's results point to.
+message ScenarioTitle {
+  string id = 1;
+  string title = 2;
+}
+
+message GetRunResponse {
+  Run run = 1;
+  // Stored results, in the order they came.
+  repeated Result results = 2;
+  // While the run goes: tests running now (outcome RUNNING) and expected
+  // but not reported yet (outcome PENDING).
+  repeated Result live = 3;
+  // While the run goes: its latest output lines ("[unit] --- PASS: ...").
+  // Once it finished: its whole output as kept in <data>/logs/<run id>.log
+  // (at most 5 MB a run; a last line says when the rest was cut). Empty
+  // for manual sessions and runs from before logs were kept.
+  repeated string output = 4;
+  // Titles of the scenarios in results and live.
+  repeated ScenarioTitle scenarios = 5;
+}

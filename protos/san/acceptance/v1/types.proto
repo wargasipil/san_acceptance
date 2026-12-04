@@ -1,0 +1,223 @@
+syntax = "proto3";
+
+package san.acceptance.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// TestType is the level a result belongs to. The automated types come from
+// the project's commands (one command per type); manual results are the
+// marks of a test session.
+enum TestType {
+  TEST_TYPE_UNSPECIFIED = 0;
+  TEST_TYPE_UNIT = 1;
+  TEST_TYPE_INTEGRATION = 2;
+  TEST_TYPE_E2E = 3;
+  TEST_TYPE_MANUAL = 4;
+}
+
+// ScenarioStatus is a scenario's business status, kept in its file.
+enum ScenarioStatus {
+  SCENARIO_STATUS_UNSPECIFIED = 0;
+  SCENARIO_STATUS_PROPOSED = 1;
+  SCENARIO_STATUS_AGREED = 2;
+  SCENARIO_STATUS_BUILT = 3;
+  SCENARIO_STATUS_APPROVED = 4;
+  SCENARIO_STATUS_REJECTED = 5;
+}
+
+// Outcome is a test's result. PASS, FAIL, SKIP and ERROR are stored; ERROR
+// is a failure outside any test (a package that did not build, a command
+// that failed without reporting a test) and counts as failed. RUNNING and
+// PENDING only appear in the live view of a run (GetRun while it runs).
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_PASS = 1;
+  OUTCOME_FAIL = 2;
+  OUTCOME_SKIP = 3;
+  OUTCOME_ERROR = 4;
+  OUTCOME_RUNNING = 5;
+  OUTCOME_PENDING = 6;
+}
+
+// RunKind tells automated runs (the project's commands) from manual ones
+// (a test session in the side panel).
+enum RunKind {
+  RUN_KIND_UNSPECIFIED = 0;
+  RUN_KIND_AUTOMATED = 1;
+  RUN_KIND_MANUAL = 2;
+}
+
+// RunState is where a run is. A manual session is RUNNING until it ends,
+// then PASSED or FAILED by its marks.
+enum RunState {
+  RUN_STATE_UNSPECIFIED = 0;
+  RUN_STATE_RUNNING = 1;
+  RUN_STATE_PASSED = 2;
+  RUN_STATE_FAILED = 3;
+  RUN_STATE_STOPPED = 4;
+  RUN_STATE_ERROR = 5;
+}
+
+// Trigger is what started a run.
+enum Trigger {
+  TRIGGER_UNSPECIFIED = 0;
+  TRIGGER_PAGE = 1;
+  TRIGGER_CLI = 2;
+  TRIGGER_MCP = 3;
+  TRIGGER_WATCH = 4;
+  TRIGGER_SIDE_PANEL = 5;
+}
+
+// Warning is a problem shown on a scenario.
+enum Warning {
+  WARNING_UNSPECIFIED = 0;
+  // The scenario's latest result of some type failed.
+  WARNING_FAILING = 1;
+  // As FAILING, on an approved scenario.
+  WARNING_APPROVED_BUT_FAILING = 2;
+  // A built or approved scenario with no automated test of any type.
+  WARNING_NO_TEST = 3;
+}
+
+// Counters are a run's live numbers. done = passed + failed + skipped
+// (errors count as failed); total = done + running + pending, so the
+// progress reads "done/total" (5/9).
+message Counters {
+  int32 running = 1;
+  int32 passed = 2;
+  int32 failed = 3;
+  int32 skipped = 4;
+  int32 pending = 5;
+  int32 done = 6;
+  int32 total = 7;
+}
+
+// Project is a registered project folder. name and prefix are cached from
+// its san_acceptance.yaml.
+message Project {
+  int64 id = 1;
+  // Absolute path of the project folder (forward slashes).
+  string path = 2;
+  string name = 3;
+  string prefix = 4;
+  // The Watch switch (per-PC state, not in the file).
+  bool watch = 5;
+  google.protobuf.Timestamp added_at = 6;
+  // Set when san_acceptance.yaml cannot be read now; the other fields are
+  // then the cached ones.
+  string config_error = 7;
+}
+
+// Selection narrows a run. Empty: every test of the run's types.
+message Selection {
+  // The scenarios with this tag.
+  string tag = 1;
+  // These scenarios.
+  repeated string scenario_ids = 2;
+  // The scenarios whose latest result of a selected type failed.
+  bool only_failing = 3;
+}
+
+// Run is an automated run or a manual test session.
+message Run {
+  int64 id = 1;
+  int64 project_id = 2;
+  RunKind kind = 3;
+  repeated TestType types = 4;
+  Selection selection = 5;
+  Trigger trigger = 6;
+  // git rev-parse --short HEAD when the run started; empty outside git.
+  string commit = 7;
+  // The tree had uncommitted changes.
+  bool dirty = 8;
+  google.protobuf.Timestamp started_at = 9;
+  google.protobuf.Timestamp finished_at = 10;
+  RunState state = 11;
+  Counters counters = 12;
+  // Why the run ended in ERROR or STOPPED, or another note on it.
+  string message = 13;
+}
+
+// Screenshot is a PNG attached to a manual result. url is a path on the
+// server ("/shots/12.png"), served read-only with GET.
+message Screenshot {
+  int64 id = 1;
+  int64 result_id = 2;
+  string url = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+// Result is one test's result in a run, or one mark of a manual session.
+message Result {
+  int64 id = 1;
+  int64 run_id = 2;
+  TestType type = 3;
+  // The Go package.
+  string package_name = 4;
+  // The full test name (TestAcceptance/SA-004_run_tests); for a manual
+  // mark, the scenario ID.
+  string test_name = 5;
+  // The scenario the test belongs to, from its name; empty for other tests.
+  string scenario_id = 6;
+  Outcome outcome = 7;
+  int64 duration_ms = 8;
+  // Output of a failed, skipped or errored test (its tail when long).
+  string output = 9;
+  // A manual mark's note.
+  string note = 10;
+  google.protobuf.Timestamp created_at = 11;
+  repeated Screenshot screenshots = 12;
+}
+
+// Decision is one entry of a scenario's decision log.
+message Decision {
+  // YYYY-MM-DD.
+  string date = 1;
+  // Set on a status change.
+  ScenarioStatus from = 2;
+  ScenarioStatus to = 3;
+  string note = 4;
+  // The line as written in the file (without "- ").
+  string text = 5;
+}
+
+// TypeResult is a scenario's latest result of one type: the run that last
+// held its tests of that type, failed if any of them failed, passed if all
+// passed (or passed and skipped), skipped if all skipped.
+message TypeResult {
+  TestType type = 1;
+  Outcome outcome = 2;
+  int32 passed = 3;
+  int32 failed = 4;
+  int32 skipped = 5;
+  int64 run_id = 6;
+  google.protobuf.Timestamp at = 7;
+  string commit = 8;
+}
+
+// TestCommand is one test type's command from san_acceptance.yaml. Every
+// command prints go test -json; a narrowed run adds -run <pattern>.
+message TestCommand {
+  // Fields 3-5 held the JUnit settings, removed with JUnit support.
+  reserved 3, 4, 5;
+  reserved "format", "report", "filter";
+
+  TestType type = 1;
+  string command = 2;
+}
+
+// TagCount is a tag with its number of scenarios and how many of those are
+// failing.
+message TagCount {
+  string tag = 1;
+  int32 count = 2;
+  int32 failing = 3;
+  // Optional colour from san_acceptance.yaml (amber, #f59e0b, ...).
+  string color = 4;
+}
+
+// StatusCount is the number of scenarios in one status.
+message StatusCount {
+  ScenarioStatus status = 1;
+  int32 count = 2;
+}
